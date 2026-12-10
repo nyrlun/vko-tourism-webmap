@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Туристическая веб-карта ВКО — Esbolov Nurlan</title>
 
+  <!-- Leaflet CSS & JS -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
@@ -18,6 +19,7 @@
       background: #f0f2f5;
     }
 
+    /* Верхняя панель в стиле QGIS2Web */
     #header {
       position: absolute;
       top: 0;
@@ -56,6 +58,7 @@
       white-space: nowrap;
     }
 
+    /* Контейнер карты */
     #map {
       position: absolute;
       top: 48px;
@@ -65,4 +68,468 @@
       z-index: 1;
     }
 
+    /* Панель поиска и фильтров */
     .control-panel {
+      background: rgba(255, 255, 255, 0.96);
+      padding: 10px 12px;
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+      width: 250px;
+      max-width: calc(100vw - 70px);
+      font-size: 13px;
+      color: #222;
+    }
+    .control-panel h3 {
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 8px;
+      color: #1b4332;
+      border-bottom: 1px solid #e0e0e0;
+      padding-bottom: 4px;
+    }
+    #search-input {
+      width: 100%;
+      padding: 6px 9px;
+      border: 1px solid #ccc;
+      border-radius: 5px;
+      font-size: 12px;
+      margin-bottom: 8px;
+      outline: none;
+    }
+    #search-input:focus {
+      border-color: #2d6a4f;
+    }
+    .filter-item {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 5px;
+      cursor: pointer;
+      user-select: none;
+      font-size: 12px;
+    }
+    .legend-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      display: inline-block;
+      border: 1.5px solid #fff;
+      box-shadow: 0 0 2px rgba(0,0,0,0.5);
+      flex-shrink: 0;
+    }
+    .btn-reset {
+      width: 100%;
+      margin-top: 6px;
+      padding: 6px;
+      background: #2d6a4f;
+      color: #fff;
+      border: none;
+      border-radius: 5px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-reset:hover {
+      background: #1b4332;
+    }
+
+    /* Кастомные маркеры */
+    .custom-pin {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.45);
+      transition: transform 0.15s ease;
+    }
+    .custom-pin:hover {
+      transform: scale(1.25);
+    }
+
+    /* Всплывающее окно (Popup) в табличном виде QGIS2Web */
+    .leaflet-popup-content-wrapper {
+      border-radius: 8px;
+      padding: 2px;
+    }
+    .popup-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      margin-top: 4px;
+    }
+    .popup-table th {
+      text-align: left;
+      padding: 4px 6px;
+      background: #f1f5f3;
+      color: #1b4332;
+      font-weight: 600;
+      width: 38%;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .popup-table td {
+      padding: 4px 6px;
+      border-bottom: 1px solid #e2e8f0;
+      color: #333;
+    }
+    .popup-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: #1b4332;
+      margin-bottom: 4px;
+    }
+
+    /* Нижний статус-бар */
+    #footer {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 24px;
+      background: #1b4332;
+      color: #d8f3dc;
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      z-index: 1001;
+    }
+    #footer a {
+      color: #95d5b2;
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Шапка -->
+  <div id="header">
+    <div class="title-block">
+      <span>🗺️</span>
+      <h1>Туристическая карта Восточно-Казахстанской области (ВКО)</h1>
+    </div>
+    <div class="author-badge">Автор: Esbolov Nurlan</div>
+  </div>
+
+  <!-- Карта -->
+  <div id="map"></div>
+
+  <!-- Подвал -->
+  <div id="footer">
+    <span id="coords-display">Координаты: 49.000, 84.500 | Масштаб: 7</span>
+    <span>© Esbolov Nurlan | <a href="https://esbolovnurlan.github.io/vko-tourism-webmap/" target="_blank">esbolovnurlan.github.io/vko-tourism-webmap</a></span>
+  </div>
+
+  <script>
+    // 1. Парсинг URL-хеша вида #7/49.000/84.500 (как в qgis2web)
+    function parseHash() {
+      const hash = window.location.hash.replace('#', '');
+      const parts = hash.split('/');
+      if (parts.length === 3) {
+        const z = parseInt(parts[0], 10);
+        const lat = parseFloat(parts[1]);
+        const lng = parseFloat(parts[2]);
+        if (!isNaN(z) && !isNaN(lat) && !isNaN(lng)) {
+          return { center: [lat, lng], zoom: z };
+        }
+      }
+      return { center: [49.000, 84.500], zoom: 7 };
+    }
+
+    const initialView = parseHash();
+
+    // 2. Инициализация карты
+    const map = L.map('map', {
+      center: initialView.center,
+      zoom: initialView.zoom,
+      zoomControl: true
+    });
+
+    // Обновление хеша в адресной строке при движении карты (#zoom/lat/lng)
+    function updateHashAndFooter() {
+      const c = map.getCenter();
+      const z = map.getZoom();
+      const lat = c.lat.toFixed(3);
+      const lng = c.lng.toFixed(3);
+      window.history.replaceState(null, '', `#${z}/${lat}/${lng}`);
+      document.getElementById('coords-display').textContent = `Координаты: ${lat}, ${lng} | Масштаб: ${z}`;
+    }
+    map.on('moveend zoomend', updateHashAndFooter);
+    updateHashAndFooter();
+
+    // 3. Базовые слои (подложки)
+    const osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 18,
+      attribution: '&copy; OpenStreetMap | Esbolov Nurlan'
+    }).addTo(map);
+
+    const topoLayer = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+      maxZoom: 17,
+      attribution: '&copy; OpenTopoMap | Esbolov Nurlan'
+    });
+
+    const satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 18,
+      attribution: '&copy; Esri Satellite | Esbolov Nurlan'
+    });
+
+    L.control.layers({
+      "Схема (OSM)": osmLayer,
+      "Рельеф (Topo)": topoLayer,
+      "Спутник (Esri)": satelliteLayer
+    }, null, { position: 'topleft' }).addTo(map);
+
+    // 4. Категории и цвета
+    const categories = {
+      nature: { label: "Нацпарки и заповедники", color: "#2d6a4f" },
+      water: { label: "Озёра и водохранилища", color: "#0077b6" },
+      mountains: { label: "Горы, ущелья и геология", color: "#d97706" },
+      health: { label: "Курорты, санатории и базы", color: "#dc2626" },
+      culture: { label: "История и культура", color: "#7c3aed" }
+    };
+
+    // 5. Туристические объекты ВКО (Восточно-Казахстанская область)
+    const vkoPlaces = [
+      {
+        name: "Катон-Карагайский национальный парк",
+        category: "nature",
+        district: "Катон-Карагайский район",
+        lat: 49.173,
+        lng: 85.612,
+        type: "Национальный природный парк",
+        desc: "Крупнейший национальный парк Казахстана, включённый в список биосферных резерватов ЮНЕСКО."
+      },
+      {
+        name: "Гора Белуха (Музтау)",
+        category: "mountains",
+        district: "Катон-Карагайский район",
+        lat: 49.807,
+        lng: 86.589,
+        type: "Высочайшая вершина Алтая (4506 м)",
+        desc: "Главная горная вершина Алтая и Сибири, центр альпинизма и горного треккинга."
+      },
+      {
+        name: "Озеро Маркаколь",
+        category: "water",
+        district: "Курчумский район",
+        lat: 48.758,
+        lng: 85.752,
+        type: "Высокогорное озеро / Заповедник",
+        desc: "Жемчужина Южного Алтая на высоте 1447 м, место обитания эндемичного ускуча."
+      },
+      {
+        name: "Бухтарминское водохранилище (Голубой залив)",
+        category: "water",
+        district: "Район Алтай",
+        lat: 49.622,
+        lng: 83.535,
+        type: "Водохранилище / Пляжный отдых",
+        desc: "Крупнейшее водохранилище Казахстана с базами отдыха, песчаными пляжами и рыбалкой."
+      },
+      {
+        name: "Рахмановские ключи",
+        category: "health",
+        district: "Катон-Карагайский район",
+        lat: 49.534,
+        lng: 86.512,
+        type: "Термальные радоновые источники",
+        desc: "Высокогорный бальнеологический курорт у подножия Белухи на высоте 1760 м."
+      },
+      {
+        name: "Урочище Киин-Кериш",
+        category: "mountains",
+        district: "Курчумский район",
+        lat: 48.133,
+        lng: 84.492,
+        type: "Палеонтологический памятник",
+        desc: "Каньон с красными и оранжевыми глинами эпохи кайнозоя, известный как «марсианские пейзажи»."
+      },
+      {
+        name: "Мыс Шекельмес",
+        category: "mountains",
+        district: "Курчумский район",
+        lat: 48.036,
+        lng: 84.331,
+        type: "Геологический памятник на оз. Зайсан",
+        desc: "Живописные разноцветные глиняные утесы на северном берегу озера Зайсан."
+      },
+      {
+        name: "Озеро Зайсан",
+        category: "water",
+        district: "Зайсанский / Курчумский районы",
+        lat: 47.950,
+        lng: 84.100,
+        type: "Древнее пресноводное озеро",
+        desc: "Одно из древнейших озёр планеты с богатой ихтиофауной и живописными берегами."
+      },
+      {
+        name: "Берельские курганы (Долина царей)",
+        category: "culture",
+        district: "Катон-Карагайский район",
+        lat: 49.373,
+        lng: 86.438,
+        type: "Археологический музей-заповедник",
+        desc: "Сакские царские захоронения IV–III вв. до н.э. в условиях вечной мерзлоты."
+      },
+      {
+        name: "Сибинские озёра (Шалкар, Коржынколь)",
+        category: "water",
+        district: "Уланский район",
+        lat: 49.442,
+        lng: 82.615,
+        type: "Система из 5 горных озёр",
+        desc: "Пять кристально чистых озёр в окружении гранитных гор в 85 км от Усть-Каменогорска."
+      },
+      {
+        name: "Горнолыжный комплекс «Алтайские Альпы»",
+        category: "health",
+        district: "Глубоковский район",
+        lat: 49.882,
+        lng: 83.045,
+        type: "Горнолыжный и круглогодичный курорт",
+        desc: "Популярный горнолыжный курорт с канатными дорогами, трассами и пантолечебницей."
+      },
+      {
+        name: "Западно-Алтайский заповедник (Чёрный узел)",
+        category: "nature",
+        district: "Город Риддер",
+        lat: 50.525,
+        lng: 83.850,
+        type: "Государственный природный заповедник",
+        desc: "Уникальные высокогорные болота, кедровая тайга и каменные останцы Линейского хребта."
+      },
+      {
+        name: "Водопад Кокколь",
+        category: "nature",
+        district: "Катон-Карагайский район",
+        lat: 49.683,
+        lng: 86.633,
+        type: "Крупнейший водопад Алтая",
+        desc: "Мощный водопад высотой около 80 метров на реке Большой Кокколь."
+      },
+      {
+        name: "Староавстрийская дорога",
+        category: "culture",
+        district: "Катон-Карагайский / Курчумский р-ны",
+        lat: 49.020,
+        lng: 85.815,
+        type: "Исторический горный маршрут",
+        desc: "Живописная горная трасса через перевал Бурхат (2141 м), построенная в 1914–1916 гг."
+      },
+      {
+        name: "Этнопарк и Левобережный комплекс",
+        category: "culture",
+        district: "г. Усть-Каменогорск",
+        lat: 49.932,
+        lng: 82.608,
+        type: "Музейно-заповедный комплекс",
+        desc: "Архитектурно-этнографический комплекс с этнодеревней, ботаническим садом и зоопарком."
+      },
+      {
+        name: "Монастырские пруды и скалы",
+        category: "mountains",
+        district: "Уланский район",
+        lat: 49.615,
+        lng: 82.585,
+        type: "Природно-исторический объект",
+        desc: "Живописные гранитные скалы и озёра в урочище Айыртау."
+      }
+    ];
+
+    // 6. Отрисовка маркеров и фильтрация
+    const markersLayer = L.layerGroup().addTo(map);
+    const activeCategories = new Set(Object.keys(categories));
+
+    function renderMarkers() {
+      markersLayer.clearLayers();
+      const query = document.getElementById('search-input').value.trim().toLowerCase();
+
+      vkoPlaces.forEach(place => {
+        if (!activeCategories.has(place.category)) return;
+        if (query && !place.name.toLowerCase().includes(query) && !place.district.toLowerCase().includes(query)) {
+          return;
+        }
+
+        const catInfo = categories[place.category];
+        const icon = L.divIcon({
+          className: '',
+          html: `<div class="custom-pin" style="background-color: ${catInfo.color};"></div>`,
+          iconSize: [18, 18],
+          iconAnchor: [9, 9],
+          popupAnchor: [0, -10]
+        });
+
+        const popupHtml = `
+          <div style="min-width: 230px;">
+            <div class="popup-title">${place.name}</div>
+            <table class="popup-table">
+              <tr><th>Категория</th><td>${catInfo.label}</td></tr>
+              <tr><th>Район</th><td>${place.district}</td></tr>
+              <tr><th>Тип объекта</th><td>${place.type}</td></tr>
+              <tr><th>Описание</th><td>${place.desc}</td></tr>
+              <tr><th>Координаты</th><td>${place.lat.toFixed(3)}, ${place.lng.toFixed(3)}</td></tr>
+            </table>
+          </div>
+        `;
+
+        L.marker([place.lat, place.lng], { icon })
+          .bindPopup(popupHtml)
+          .addTo(markersLayer);
+      });
+    }
+
+    // 7. Панель управления слоями и поиском (справа сверху)
+    const FilterControl = L.Control.extend({
+      options: { position: 'topright' },
+      onAdd: function () {
+        const div = L.DomUtil.create('div', 'control-panel');
+        L.DomEvent.disableClickPropagation(div);
+        L.DomEvent.disableScrollPropagation(div);
+
+        let filtersHtml = `
+          <h3>Объекты туризма ВКО</h3>
+          <input type="text" id="search-input" placeholder="Поиск места или района..." />
+        `;
+
+        for (const [key, val] of Object.entries(categories)) {
+          filtersHtml += `
+            <label class="filter-item">
+              <input type="checkbox" data-cat="${key}" checked />
+              <span class="legend-dot" style="background:${val.color}"></span>
+              <span>${val.label}</span>
+            </label>
+          `;
+        }
+
+        filtersHtml += `<button class="btn-reset" id="reset-view">Показать весь ВКО</button>`;
+        div.innerHTML = filtersHtml;
+        return div;
+      }
+    });
+
+    map.addControl(new FilterControl());
+
+    // Слушатели событий фильтров и поиска
+    document.getElementById('search-input').addEventListener('input', renderMarkers);
+
+    document.querySelectorAll('input[data-cat]').forEach(checkbox => {
+      checkbox.addEventListener('change', (e) => {
+        const cat = e.target.getAttribute('data-cat');
+        if (e.target.checked) {
+          activeCategories.add(cat);
+        } else {
+          activeCategories.delete(cat);
+        }
+        renderMarkers();
+      });
+    });
+
+    document.getElementById('reset-view').addEventListener('click', () => {
+      map.setView([49.000, 84.500], 7);
+    });
+
+    // Первичная отрисовка
+    renderMarkers();
+  </script>
+</body>
+</html>
